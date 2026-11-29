@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#7cc6e8" id="metaThemeColor" />
+  <title>Iwak Tempe - Mobile Aquarium</title>
+  <style>
+    :root {
+      --bg-top: #d9f3ff;
+      --bg-bottom: #7cc6e8;
+      --text-color: #103547;
+      --panel-bg: rgba(255, 255, 255, 0.72);
+      --border-color: rgba(16, 53, 71, 0.16);
+      --sand-color: #e6d3a3;
+      --seaweed-color: #3da35d;
+    }
+
+    body.dark {
+      --bg-top: #071926;
+      --bg-bottom: #030b12;
+      --text-color: #d6eef8;
+      --panel-bg: rgba(10, 28, 42, 0.78);
+      --border-color: rgba(214, 238, 248, 0.16);
+      --sand-color: #23201a;
+      --seaweed-color: #1d5c35;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      touch-action: manipulation;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bottom) 100%);
+      color: var(--text-color);
+      transition: background 0.5s ease, color 0.5s ease;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+
+    .top-bar {
+      position: fixed;
+      top: max(12px, env(safe-area-inset-top));
+      left: max(12px, env(safe-area-inset-left));
+      right: max(12px, env(safe-area-inset-right));
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      gap: 8px;
+      z-index: 10;
+    }
+
+    .title-pill {
+      background: var(--panel-bg);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border-color);
+      border-radius: 14px;
+      padding: 8px 14px;
+      pointer-events: auto;
+      transition: background 0.5s ease, border-color 0.5s ease;
+    }
+
+    .title-pill h1 {
+      font-size: 1rem;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+
+    .title-pill p {
+      font-size: 0.75rem;
+      opacity: 0.85;
+      margin-top: 2px;
+    }
+
+    .bottom-controls {
+      position: fixed;
+      bottom: max(18px, env(safe-area-inset-bottom));
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      z-index: 10;
+      width: max-content;
+      max-width: calc(100vw - 24px);
+    }
+
+    button {
+      background: var(--panel-bg);
+      color: var(--text-color);
+      border: 1px solid var(--border-color);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      min-height: 44px;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      pointer-events: auto;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+      transition: transform 0.12s ease, background 0.3s ease;
+    }
+
+    button:active {
+      transform: scale(0.94);
+    }
+
+    @media (min-width: 768px) {
+      .bottom-controls {
+        bottom: auto;
+        top: 20px;
+        left: auto;
+        right: 20px;
+        transform: none;
+      }
+      .top-bar {
+        top: 20px;
+        left: 20px;
+      }
+      .title-pill {
+        padding: 12px 18px;
+      }
+      .title-pill h1 {
+        font-size: 1.15rem;
+      }
+      .title-pill p {
+        font-size: 0.85rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <div class="title-pill">
+      <h1>Fish Tank 🐟 <span id="fishCount">(1)</span></h1>
+      <p>Beri makan agar tumbuh besar & dapat kita santap mwehehehe</p>
+    </div>
+  </div>
+
+  <div class="bottom-controls">
+    <button id="addFishBtn" type="button">+ Ikan</button>
+    <button id="clearFishBtn" type="button">Reset</button>
+    <button id="themeBtn" type="button">🌙 Gelap</button>
+  </div>
+
+  <canvas id="tank"></canvas>
+
+  <script>
+    const canvas = document.getElementById("tank");
+    const ctx = canvas.getContext("2d");
+    const themeBtn = document.getElementById("themeBtn");
+    const addFishBtn = document.getElementById("addFishBtn");
+    const clearFishBtn = document.getElementById("clearFishBtn");
+    const fishCountEl = document.getElementById("fishCount");
+    const metaThemeColor = document.getElementById("metaThemeColor");
+
+    let width, height, dpr;
+    let isDark = false;
+    const SAND_HEIGHT = 28;
+
+    // Ukuran awal dan batas maksimal ikan sebelum menjadi buih
+    const INITIAL_FISH_SIZE = 10;
+    const MAX_FISH_SIZE = 34;
+    const GROWTH_PER_FOOD = 2.2;
+
+    const fishColors = [
+      { body: "#ff7b54", fin: "#ffb26b" },
+      { body: "#ff5964", fin: "#ffe74c" },
+      { body: "#35a7ff", fin: "#8be9fd" },
+      { body: "#f79d65", fin: "#f4845f" },
+      { body: "#a78bfa", fin: "#ddd6fe" },
+      { body: "#2ec4b6", fin: "#cbf3f0" }
+    ];
+
+    const fishes = [];
+    const foods = [];
+    const bubbles = [];
+    const foamParticles = [];
+    const ripples = [];
+    const seaweeds = [];
+
+    function isMobileScreen() {
+      return window.innerWidth < 600;
+    }
+
+    function updateFishCount() {
+      fishCountEl.textContent = `(${fishes.length})`;
+    }
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      initSeaweeds();
+    }
+
+    function initSeaweeds() {
+      seaweeds.length = 0;
+      const spacing = isMobileScreen() ? 65 : 90;
+      const count = Math.max(3, Math.floor(width / spacing));
+      for (let i = 0; i < count; i++) {
+        seaweeds.push({
+          x: (i + 0.5) * (width / count) + (Math.random() * 20 - 10),
+          segments: (isMobileScreen() ? 4 : 5) + Math.floor(Math.random() * 3),
+          phase: Math.random() * Math.PI * 2
+        });
+      }
+    }
+
+    class Fish {
+      constructor(x, y) {
+        const palette = fishColors[Math.floor(Math.random() * fishColors.length)];
+
+        this.x = x ?? width / 2;
+        this.y = y ?? height / 2;
+        this.size = INITIAL_FISH_SIZE;
+        this.targetSize = INITIAL_FISH_SIZE;
+        this.bodyColor = palette.body;
+        this.finColor = palette.fin;
+        this.vx = (Math.random() < 0.5 ? -1 : 1) * (1.0 + Math.random() * 1.2);
+        this.vy = (Math.random() - 0.5) * 0.5;
+        this.tailPhase = Math.random() * Math.PI * 2;
+        this.wanderTimer = 0;
+        this.popped = false;
+      }
+
+      update() {
+        // Animasi pertumbuhan ukuran secara halus
+        this.size += (this.targetSize - this.size) * 0.15;
+
+        // Jika mencapai ukuran maksimal, berubah menjadi buih dan menghilang
+        if (this.size >= MAX_FISH_SIZE) {
+          this.popped = true;
+          transformToFoam(this.x, this.y, this.size);
+          return;
+        }
+
+        let nearestFood = null;
+        let minDist = isMobileScreen() ? 240 : 300;
+
+        for (const food of foods) {
+          const dx = food.x - this.x;
+          const dy = food.y - this.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < minDist) {
+            minDist = dist;
+            nearestFood = food;
+          }
+        }
+
+        if (nearestFood) {
+          const angle = Math.atan2(nearestFood.y - this.y, nearestFood.x - this.x);
+          const speed = isMobileScreen() ? 2.6 : 2.9;
+          this.vx += (Math.cos(angle) * speed - this.vx) * 0.09;
+          this.vy += (Math.sin(angle) * speed - this.vy) * 0.09;
+
+          if (minDist < this.size + 4) {
+            const index = foods.indexOf(nearestFood);
+            if (index > -1) foods.splice(index, 1);
+
+            // Ukuran membesar saat makan
+            this.targetSize += GROWTH_PER_FOOD;
+            spawnBubble(this.x, this.y - this.size * 0.5);
+          }
+        } else {
+          this.wanderTimer--;
+          if (this.wanderTimer <= 0) {
+            this.wanderTimer = 60 + Math.random() * 110;
+            const dir = Math.random() < 0.5 ? -1 : 1;
+            this.vx = dir * (0.75 + Math.random() * 1.15);
+            this.vy = (Math.random() - 0.5) * 0.7;
+          }
+        }
+
+        this.x += this.vx;
+        this.y += this.vy;
+
+        const margin = this.size * 1.4;
+        const topLimit = isMobileScreen() ? 75 : 80;
+        const bottomLimit = isMobileScreen() ? height - 85 : height - 60;
+
+        if (this.x < margin) {
+          this.x = margin;
+          this.vx = Math.abs(this.vx);
+        } else if (this.x > width - margin) {
+          this.x = width - margin;
+          this.vx = -Math.abs(this.vx);
+        }
+
+        if (this.y < topLimit) {
+          this.y = topLimit;
+          this.vy = Math.abs(this.vy);
+        } else if (this.y > bottomLimit) {
+          this.y = bottomLimit;
+          this.vy = -Math.abs(this.vy);
+        }
+
+        const speedMag = Math.hypot(this.vx, this.vy);
+        this.tailPhase += 0.14 + speedMag * 0.08;
+      }
+
+      draw() {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+
+        if (this.vx < 0) {
+          ctx.scale(-1, 1);
+        }
+
+        const tailSwing = Math.sin(this.tailPhase) * (this.size * 0.35);
+
+        // Ekor
+        ctx.fillStyle = this.finColor;
+        ctx.beginPath();
+        ctx.moveTo(-this.size * 0.8, 0);
+        ctx.lineTo(-this.size * 1.55, -this.size * 0.5 + tailSwing * 0.5);
+        ctx.lineTo(-this.size * 1.55, this.size * 0.5 + tailSwing * 0.5);
+        ctx.closePath();
+        ctx.fill();
+
+        // Sirip atas
+        ctx.beginPath();
+        ctx.moveTo(-this.size * 0.2, -this.size * 0.45);
+        ctx.lineTo(this.size * 0.2, -this.size * 0.85);
+        ctx.lineTo(this.size * 0.4, -this.size * 0.4);
+        ctx.closePath();
+        ctx.fill();
+
+        // Badan ikan
+        ctx.fillStyle = this.bodyColor;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, this.size, this.size * 0.58, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Mata
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(this.size * 0.52, -this.size * 0.14, this.size * 0.16, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#111827";
+        ctx.beginPath();
+        ctx.arc(this.size * 0.56, -this.size * 0.14, this.size * 0.08, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+    }
+
+    function spawnBubble(x, y) {
+      bubbles.push({
+        x: x ?? Math.random() * width,
+        y: y ?? height - SAND_HEIGHT,
+        r: 2 + Math.random() * 3.5,
+        speed: 0.7 + Math.random() * 1.1,
+        wobble: Math.random() * Math.PI * 2
+      });
+    }
+
+    // Efek ikan berubah menjadi kumpulan buih saat ukuran maksimal
+    function transformToFoam(x, y, size) {
+      ripples.push({ x, y, r: size * 0.5, alpha: 0.85 });
+
+      const count = 28;
+      for (let i = 0; i < count; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const spread = Math.random() * size;
+        const speed = 0.5 + Math.random() * 2.2;
+        foamParticles.push({
+          x: x + Math.cos(angle) * spread,
+          y: y + Math.sin(angle) * (spread * 0.6),
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 1.2,
+          r: 2.5 + Math.random() * 5.5,
+          alpha: 0.95,
+          decay: 0.012 + Math.random() * 0.012
+        });
+      }
+    }
+
+    function dropFoodAt(x, y) {
+      if (y >= height - SAND_HEIGHT) return;
+
+      ripples.push({ x, y, r: 4, alpha: 0.65 });
+      for (let i = 0; i < 4; i++) {
+        foods.push({
+          x: x + (Math.random() * 24 - 12),
+          y: y + (Math.random() * 16 - 8),
+          vy: 0.65 + Math.random() * 0.45,
+          seed: Math.random() * 10
+        });
+      }
+    }
+
+    function drawEnvironment(time) {
+      ctx.fillStyle = isDark ? "#23201a" : "#e6d3a3";
+      ctx.fillRect(0, height - SAND_HEIGHT, width, SAND_HEIGHT);
+
+      ctx.strokeStyle = isDark ? "#1d5c35" : "#3da35d";
+      ctx.lineWidth = isMobileScreen() ? 4 : 5;
+      ctx.lineCap = "round";
+
+      for (const sw of seaweeds) {
+        ctx.beginPath();
+        let curX = sw.x;
+        let curY = height - (SAND_HEIGHT - 4);
+        ctx.moveTo(curX, curY);
+
+        for (let i = 1; i <= sw.segments; i++) {
+          const sway = Math.sin(time * 0.002 + sw.phase + i * 0.6) * 8;
+          curX = sw.x + sway;
+          curY -= isMobileScreen() ? 13 : 16;
+          ctx.lineTo(curX, curY);
+        }
+        ctx.stroke();
+      }
+    }
+
+    function animate(time) {
+      ctx.clearRect(0, 0, width, height);
+
+      drawEnvironment(time);
+
+      if (Math.random() < 0.045) {
+        spawnBubble();
+      }
+
+      // Efek riak sentuhan / ledakan buih
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const rp = ripples[i];
+        rp.r += 1.4;
+        rp.alpha -= 0.025;
+
+        ctx.strokeStyle = isDark
+          ? `rgba(214, 238, 248, ${Math.max(0, rp.alpha)})`
+          : `rgba(255, 255, 255, ${Math.max(0, rp.alpha)})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (rp.alpha <= 0) ripples.splice(i, 1);
+      }
+
+      // Gelembung udara latar
+      for (let i = bubbles.length - 1; i >= 0; i--) {
+        const b = bubbles[i];
+        b.y -= b.speed;
+        b.wobble += 0.05;
+        b.x += Math.sin(b.wobble) * 0.35;
+
+        ctx.strokeStyle = isDark ? "rgba(255,255,255,0.25)" : "rgba(255,255,255,0.65)";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        if (b.y < -10) bubbles.splice(i, 1);
+      }
+
+      // Partikel buih saat ikan mencapai ukuran maksimal
+      for (let i = foamParticles.length - 1; i >= 0; i--) {
+        const fp = foamParticles[i];
+        fp.vx *= 0.94;
+        fp.vy -= 0.04; // Mengapung ke atas
+        fp.x += fp.vx;
+        fp.y += fp.vy;
+        fp.alpha -= fp.decay;
+
+        if (fp.alpha <= 0) {
+          foamParticles.splice(i, 1);
+          continue;
+        }
+
+        ctx.fillStyle = isDark
+          ? `rgba(214, 238, 248, ${fp.alpha * 0.55})`
+          : `rgba(255, 255, 255, ${fp.alpha * 0.85})`;
+        ctx.beginPath();
+        ctx.arc(fp.x, fp.y, fp.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = `rgba(255, 255, 255, ${fp.alpha})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+
+      // Makanan ikan: jatuh ke bawah dan menghilang saat menyentuh dasar pasir
+      for (let i = foods.length - 1; i >= 0; i--) {
+        const f = foods[i];
+        f.y += f.vy;
+        f.x += Math.sin(time * 0.005 + f.seed) * 0.25;
+
+        if (f.y >= height - SAND_HEIGHT) {
+          foods.splice(i, 1);
+          continue;
+        }
+
+        ctx.fillStyle = "#c97a3d";
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Update & gambar ikan
+      let countChanged = false;
+      for (let i = fishes.length - 1; i >= 0; i--) {
+        const fish = fishes[i];
+        fish.update();
+
+        if (fish.popped) {
+          fishes.splice(i, 1);
+          countChanged = true;
+          continue;
+        }
+
+        fish.draw();
+      }
+
+      if (countChanged) {
+        updateFishCount();
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    function initFishes() {
+      fishes.length = 0;
+      fishes.push(new Fish(width / 2, height / 2));
+      updateFishCount();
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      dropFoodAt(e.clientX, e.clientY);
+    });
+
+    themeBtn.addEventListener("click", () => {
+      isDark = !isDark;
+      document.body.classList.toggle("dark", isDark);
+      themeBtn.textContent = isDark ? "☀️ Terang" : "🌙 Gelap";
+      metaThemeColor.setAttribute("content", isDark ? "#071926" : "#7cc6e8");
+    });
+
+    addFishBtn.addEventListener("click", () => {
+      if (fishes.length < 25) {
+        const spawnX = width * (0.25 + Math.random() * 0.5);
+        const spawnY = height * (0.3 + Math.random() * 0.4);
+        fishes.push(new Fish(spawnX, spawnY));
+        updateFishCount();
+      }
+    });
+
+    clearFishBtn.addEventListener("click", () => {
+      foods.length = 0;
+      foamParticles.length = 0;
+      initFishes();
+    });
+
+    window.addEventListener("resize", resize);
+
+    resize();
+    initFishes();
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
